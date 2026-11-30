@@ -194,7 +194,7 @@ export default function ThresholdManager({ showToast }) {
             <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
               Monitored Fasteners
             </span>
-            <span className="badge badge-blue">73 Registered</span>
+            <span className="badge badge-blue">{tools.length} Registered</span>
           </div>
           <div style={{ fontSize: '30px', fontWeight: '800', color: '#0f172a', marginTop: '8px' }}>
             {tools.length}
@@ -728,7 +728,7 @@ export default function ThresholdManager({ showToast }) {
                   value={bulkAssembly}
                   onChange={(e) => setBulkAssembly(e.target.value)}
                 >
-                  <option value="ALL">All 73 Fasteners in Plant</option>
+                  <option value="ALL">All {tools.length} Fasteners in Plant</option>
                   <option value="Assembly 1">Assembly 1 (Sub-Assemblies)</option>
                   <option value="Assembly 2">Assembly 2 (MK1, MK2, MK3)</option>
                   <option value="Assembly 3">Assembly 3 (ET & SPS)</option>
