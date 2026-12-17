@@ -77,7 +77,11 @@ export default function EmailConfigManager({ showToast }) {
   const handleSaveConfig = async () => {
     setSaving(true);
     try {
-      const res = await api.put('/email-config', config);
+      const payload = {
+        ...config,
+        consecutiveBreachCount: Math.max(1, parseInt(config?.consecutiveBreachCount, 10) || 5)
+      };
+      const res = await api.put('/email-config', payload);
       if (res.data.success) {
         showToast('✅ Email trigger settings saved successfully!');
         setConfig(res.data.emailConfig);
@@ -167,22 +171,43 @@ export default function EmailConfigManager({ showToast }) {
             </label>
           </div>
 
-          {/* Cooldown Settings */}
-          <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
-              Alert Cooldown Window (Minutes)
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {/* Cooldown & Continuous Exceed Frequency Settings */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
+                Continuous Limit Exceed Frequency (Cycles)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                className="form-input"
+                style={{ width: '100%' }}
+                value={config?.consecutiveBreachCount ?? 5}
+                onChange={(e) => {
+                  const val = e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10) || 1);
+                  setConfig({ ...config, consecutiveBreachCount: val });
+                }}
+              />
+              <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
+                Triggers email for any tool after crossing limits continuously for <strong>{config?.consecutiveBreachCount || 5}</strong> cycles.
+              </span>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
+                Alert Cooldown Window (Minutes)
+              </label>
               <input
                 type="number"
                 min="1"
                 max="60"
                 className="form-input"
-                style={{ width: '120px' }}
+                style={{ width: '100%' }}
                 value={config?.cooldownMinutes ?? 10}
                 onChange={(e) => setConfig({ ...config, cooldownMinutes: parseInt(e.target.value, 10) || 1 })}
               />
-              <span style={{ fontSize: '12px', color: '#64748b' }}>
+              <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
                 Suppresses repeat alert emails for the same tool within this interval.
               </span>
             </div>
@@ -201,7 +226,7 @@ export default function EmailConfigManager({ showToast }) {
                   onChange={(e) => setConfig({ ...config, sendOnCritical: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                 />
-                <span><strong>Critical Pulse Breach:</strong> When cycle pulses exceed configured limit (e.g. 26 pulses)</span>
+                <span><strong>Continuous Pulse Breach:</strong> When cycle pulses continuously exceed lower/upper limits for {config?.consecutiveBreachCount || 5} cycles</span>
               </label>
 
               <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#1e293b', cursor: 'pointer' }}>
