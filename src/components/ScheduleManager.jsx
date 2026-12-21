@@ -195,7 +195,9 @@ export default function ScheduleManager({ showToast }) {
             </span>
           </div>
           <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>
-            {syncStatus?.lastSync?.timestamp ? (
+            {syncStatus?.isRunning ? (
+              <span>Extraction active ({syncStatus.elapsedSeconds || 0}s elapsed) • {syncStatus?.lastSync?.windowName || 'Running'}</span>
+            ) : syncStatus?.lastSync?.timestamp ? (
               <span>
                 Last Sync: <strong>{new Date(syncStatus.lastSync.timestamp).toLocaleTimeString()}</strong> ({syncStatus.lastSync.windowName}) • Checked: <strong>{syncStatus.lastSync.totalFetched ?? 0} files</strong> • Saved: <strong>{syncStatus.lastSync.totalInserted ?? 0} cycles</strong>
               </span>
@@ -203,6 +205,11 @@ export default function ScheduleManager({ showToast }) {
               <span>Ready for next scheduled availability window</span>
             )}
           </div>
+          {syncStatus?.lastSync?.error && (
+            <div style={{ fontSize: '12px', color: '#b45309', marginTop: '4px', fontWeight: 600 }}>
+              ⚠️ {syncStatus.lastSync.error}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
@@ -218,10 +225,21 @@ export default function ScheduleManager({ showToast }) {
             onClick={handleTriggerSyncNow}
             disabled={triggering || syncStatus?.isRunning}
             className="btn btn-primary"
-            style={{ padding: '10px 18px', background: '#2563eb' }}
+            style={{
+              padding: '10px 18px',
+              background: (triggering || syncStatus?.isRunning) ? '#94a3b8' : '#2563eb',
+              cursor: (triggering || syncStatus?.isRunning) ? 'not-allowed' : 'pointer',
+              opacity: (triggering || syncStatus?.isRunning) ? 0.8 : 1
+            }}
           >
             <Zap size={15} />
-            <span>{triggering ? 'Pulling Data...' : '⚡ Trigger Sync Now'}</span>
+            <span>
+              {triggering
+                ? 'Starting...'
+                : syncStatus?.isRunning
+                  ? `Sync Running (${syncStatus.elapsedSeconds || 0}s)...`
+                  : '⚡ Trigger Sync Now'}
+            </span>
           </button>
         </div>
       </div>
