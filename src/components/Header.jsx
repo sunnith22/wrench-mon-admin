@@ -6,11 +6,26 @@ export default function Header({ activeTab, setActiveTab, user, onLogout }) {
     <header className="top-navbar">
       {/* Brand: TIEI Logo + Portal Title */}
       <div className="brand-wrap">
-        <img
-          src="/tiei-logo.png"
-          alt="TIEI Logo"
-          className="brand-logo-img"
-        />
+        <button
+          type="button"
+          onClick={() => setActiveTab('thresholds')}
+          title="Go to Home"
+          aria-label="Go to Home"
+          style={{
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center'
+          }}
+        >
+          <img
+            src="/tiei-logo.png"
+            alt="TIEI Logo"
+            className="brand-logo-img"
+          />
+        </button>
         <div className="brand-divider" />
         <div className="brand-title-group">
           <span className="brand-title">TNGA Admin Portal</span>

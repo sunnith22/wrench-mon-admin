@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Calendar,
   Plus,
@@ -22,6 +22,7 @@ export default function ScheduleManager({ showToast }) {
   const [syncStatus, setSyncStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const wasRunningRef = useRef(false);
 
   // Add / Edit Modal State
   const [showModal, setShowModal] = useState(false);
@@ -39,8 +40,20 @@ export default function ScheduleManager({ showToast }) {
     try {
       const res = await api.get('/schedule');
       if (res.data.success) {
+        const nextStatus = res.data.syncStatus || null;
+        const isNowRunning = Boolean(nextStatus?.isRunning);
         setSchedule(res.data.schedule || []);
-        setSyncStatus(res.data.syncStatus || null);
+        setSyncStatus(nextStatus);
+
+        if (wasRunningRef.current && nextStatus && !isNowRunning) {
+          const last = nextStatus.lastSync || {};
+          if (last.status === 'ERROR') {
+            showToast('Sync finished with an error. Check server logs.', 'error');
+          } else if (last.status === 'SUCCESS') {
+            showToast(`⚡ Sync completed: ${last.totalFetched ?? 0} files checked, ${last.totalInserted ?? 0} new cycles saved, ${last.alertsTriggered ?? 0} alerts sent!`);
+          }
+        }
+        wasRunningRef.current = isNowRunning;
       }
     } catch (err) {
       showToast('Error loading schedule: ' + (err.response?.data?.message || err.message), 'error');
@@ -51,9 +64,13 @@ export default function ScheduleManager({ showToast }) {
 
   useEffect(() => {
     fetchSchedule();
-    const interval = setInterval(fetchSchedule, 15000);
-    return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const pollMs = (syncStatus?.isRunning || triggering) ? 2000 : 15000;
+    const interval = setInterval(fetchSchedule, pollMs);
+    return () => clearInterval(interval);
+  }, [syncStatus?.isRunning, triggering]);
 
   const openAddModal = () => {
     setEditingId(null);
@@ -137,10 +154,21 @@ export default function ScheduleManager({ showToast }) {
     setTriggering(true);
     try {
       const res = await api.post('/schedule/trigger-now');
-      if (res.data.success) {
+      if (res.data.started) {
+        wasRunningRef.current = true;
+        if (res.data.syncStatus) setSyncStatus(res.data.syncStatus);
+        showToast('⚡ Sync started in background. Status will update automatically...');
+        setTimeout(fetchSchedule, 1000);
+      } else if (res.data.success && res.data.result) {
         const r = res.data.result;
-        showToast(`⚡ Manual sync completed: ${r.totalFetched} cycles pulled, ${r.alertsTriggered} alerts evaluated!`);
+        if (r.success === false) {
+          showToast(r.message || r.error || 'Sync trigger could not start.', 'error');
+        } else {
+          showToast(`⚡ Manual sync completed: ${r.totalFetched ?? 0} files checked, ${r.totalInserted ?? 0} new cycles saved, ${r.alertsTriggered ?? 0} alerts sent!`);
+        }
         fetchSchedule();
+      } else {
+        showToast(res.data.message || 'Sync trigger did not start.', 'error');
       }
     } catch (err) {
       showToast('Sync trigger failed: ' + (err.response?.data?.message || err.message), 'error');
@@ -168,7 +196,9 @@ export default function ScheduleManager({ showToast }) {
           </div>
           <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>
             {syncStatus?.lastSync?.timestamp ? (
-              <span>Last Sync: <strong>{new Date(syncStatus.lastSync.timestamp).toLocaleTimeString()}</strong> ({syncStatus.lastSync.windowName}) • Stored: <strong>{syncStatus.lastSync.totalFetched} cycles</strong></span>
+              <span>
+                Last Sync: <strong>{new Date(syncStatus.lastSync.timestamp).toLocaleTimeString()}</strong> ({syncStatus.lastSync.windowName}) • Checked: <strong>{syncStatus.lastSync.totalFetched ?? 0} files</strong> • Saved: <strong>{syncStatus.lastSync.totalInserted ?? 0} cycles</strong>
+              </span>
             ) : (
               <span>Ready for next scheduled availability window</span>
             )}
