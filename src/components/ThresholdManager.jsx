@@ -25,15 +25,14 @@ export default function ThresholdManager({ showToast }) {
   const [selectedAssembly, setSelectedAssembly] = useState('ALL');
   const [selectedBrand, setSelectedBrand] = useState('ALL');
 
-  // Inline editing state: { [wrench_id]: upper / lower limit }
-  const [draftLimits, setDraftLimits] = useState({});
-  const [draftLowerLimits, setDraftLowerLimits] = useState({});
+  // Inline editing state: { [wrench_id]: warning / critical limit }
+  const [draftCriticalLimits, setDraftCriticalLimits] = useState({});
+  const [draftWarningLimits, setDraftWarningLimits] = useState({});
   const [savingId, setSavingId] = useState(null);
 
   // Edit Modal State
   const [editingTool, setEditingTool] = useState(null);
-  const [newLimit, setNewLimit] = useState(25);
-  const [newLowerLimit, setNewLowerLimit] = useState(4);
+  const [newCriticalLimit, setNewCriticalLimit] = useState(25);
   const [newWarningLimit, setNewWarningLimit] = useState(22);
   const [newTargetTorque, setNewTargetTorque] = useState(20);
   const [newTorqueMin, setNewTorqueMin] = useState(17);
@@ -45,7 +44,7 @@ export default function ThresholdManager({ showToast }) {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkDelta, setBulkDelta] = useState(1);
   const [bulkAssembly, setBulkAssembly] = useState('ALL');
-  const [bulkTargetField, setBulkTargetField] = useState('upper');
+  const [bulkTargetField, setBulkTargetField] = useState('critical');
 
   const fetchThresholds = async () => {
     setLoading(true);
@@ -53,15 +52,17 @@ export default function ThresholdManager({ showToast }) {
       const res = await api.get('/thresholds');
       if (res.data.success) {
         setTools(res.data.data);
-        // Initialize draft upper & lower limits
-        const initialDrafts = {};
-        const initialLowerDrafts = {};
+        // Initialize draft warning & critical limits
+        const initialCriticalDrafts = {};
+        const initialWarningDrafts = {};
         res.data.data.forEach(t => {
-          initialDrafts[t.wrench_id] = t.pulse_limit;
-          initialLowerDrafts[t.wrench_id] = t.pulse_lower_limit ?? 4;
+          const crit = t.critical_limit ?? t.pulse_limit ?? 25;
+          const warn = t.warning_limit ?? Math.max(1, crit - 3);
+          initialCriticalDrafts[t.wrench_id] = crit;
+          initialWarningDrafts[t.wrench_id] = warn;
         });
-        setDraftLimits(initialDrafts);
-        setDraftLowerLimits(initialLowerDrafts);
+        setDraftCriticalLimits(initialCriticalDrafts);
+        setDraftWarningLimits(initialWarningDrafts);
       }
     } catch (err) {
       showToast('Error loading threshold list: ' + (err.response?.data?.message || err.message), 'error');
@@ -74,48 +75,49 @@ export default function ThresholdManager({ showToast }) {
     fetchThresholds();
   }, []);
 
-  // Quick inline upper/lower limit increment/decrement
-  const handleInlineStep = (wrenchId, delta) => {
-    setDraftLimits(prev => {
+  // Quick inline warning / critical limit increment/decrement
+  const handleInlineCriticalStep = (wrenchId, delta) => {
+    setDraftCriticalLimits(prev => {
       const cur = prev[wrenchId] !== undefined ? prev[wrenchId] : 25;
-      const lower = draftLowerLimits[wrenchId] ?? 0;
-      const nextVal = Math.max(lower + 1, Math.min(80, cur + delta));
+      const warn = draftWarningLimits[wrenchId] ?? 1;
+      const nextVal = Math.max(warn + 1, Math.min(100, cur + delta));
       return { ...prev, [wrenchId]: nextVal };
     });
   };
 
-  const handleInlineLowerStep = (wrenchId, delta) => {
-    setDraftLowerLimits(prev => {
-      const cur = prev[wrenchId] !== undefined ? prev[wrenchId] : 4;
-      const upper = draftLimits[wrenchId] ?? 25;
-      const nextVal = Math.max(0, Math.min(upper - 1, cur + delta));
+  const handleInlineWarningStep = (wrenchId, delta) => {
+    setDraftWarningLimits(prev => {
+      const cur = prev[wrenchId] !== undefined ? prev[wrenchId] : 22;
+      const crit = draftCriticalLimits[wrenchId] ?? 25;
+      const nextVal = Math.max(1, Math.min(crit - 1, cur + delta));
       return { ...prev, [wrenchId]: nextVal };
     });
   };
 
   // Quick inline save
   const handleQuickSave = async (tool) => {
-    const targetLimit = parseInt(draftLimits[tool.wrench_id], 10);
-    const targetLower = parseInt(draftLowerLimits[tool.wrench_id] ?? 4, 10);
-    const savedLower = tool.pulse_lower_limit ?? 4;
-    if (targetLimit === tool.pulse_limit && targetLower === savedLower) return;
+    const savedCritical = tool.critical_limit ?? tool.pulse_limit ?? 25;
+    const savedWarning = tool.warning_limit ?? Math.max(1, savedCritical - 3);
+    const targetCritical = parseInt(draftCriticalLimits[tool.wrench_id] ?? savedCritical, 10);
+    const targetWarning = parseInt(draftWarningLimits[tool.wrench_id] ?? savedWarning, 10);
+    if (targetCritical === savedCritical && targetWarning === savedWarning) return;
 
-    if (isNaN(targetLimit) || targetLimit < 1 || isNaN(targetLower) || targetLower < 0 || targetLower >= targetLimit) {
-      showToast('Lower pulse limit must be >= 0 and less than Upper pulse limit.', 'error');
+    if (isNaN(targetCritical) || targetCritical < 2 || isNaN(targetWarning) || targetWarning < 1 || targetWarning >= targetCritical) {
+      showToast('Warning limit must be >= 1 and strictly less than Critical limit.', 'error');
       return;
     }
 
     setSavingId(tool.wrench_id);
     try {
       const res = await api.put(`/thresholds/${tool.wrench_id}`, {
-        pulse_limit: targetLimit,
-        pulse_lower_limit: targetLower,
-        warning_limit: Math.max(1, targetLimit - 3),
+        pulse_limit: targetCritical,
+        critical_limit: targetCritical,
+        warning_limit: targetWarning,
         email_trigger_enabled: tool.email_trigger_enabled !== false
       });
 
       if (res.data.success) {
-        showToast(`✅ ${tool.tool_name} limits saved: Lower ${targetLower} – Upper ${targetLimit} pulses!`);
+        showToast(`✅ ${tool.tool_name} limits saved: Warning ${targetWarning} / Critical ${targetCritical} pulses!`);
         setTools(prev => prev.map(t => t.wrench_id === tool.wrench_id ? res.data.data : t));
       }
     } catch (err) {
@@ -127,10 +129,11 @@ export default function ThresholdManager({ showToast }) {
 
   // Modal open
   const openEditModal = (tool) => {
+    const crit = tool.critical_limit ?? tool.pulse_limit ?? 25;
+    const warn = tool.warning_limit ?? Math.max(1, crit - 3);
     setEditingTool(tool);
-    setNewLimit(tool.pulse_limit);
-    setNewLowerLimit(tool.pulse_lower_limit ?? 4);
-    setNewWarningLimit(tool.warning_limit || Math.max(1, tool.pulse_limit - 3));
+    setNewCriticalLimit(crit);
+    setNewWarningLimit(warn);
     const defTorque = tool.target_torque || 20;
     setNewTargetTorque(defTorque);
     setNewTorqueMin(tool.torque_min || Number((defTorque * 0.82).toFixed(1)));
@@ -146,19 +149,19 @@ export default function ThresholdManager({ showToast }) {
     e.preventDefault();
     if (!editingTool) return;
 
-    const parsedUpper = parseInt(newLimit, 10);
-    const parsedLower = parseInt(newLowerLimit, 10);
-    if (isNaN(parsedUpper) || isNaN(parsedLower) || parsedLower < 0 || parsedLower >= parsedUpper) {
-      showToast('Lower Pulse Limit must be >= 0 and strictly less than Upper Pulse Limit.', 'error');
+    const parsedCritical = parseInt(newCriticalLimit, 10);
+    const parsedWarning = parseInt(newWarningLimit, 10);
+    if (isNaN(parsedCritical) || isNaN(parsedWarning) || parsedWarning < 1 || parsedWarning >= parsedCritical) {
+      showToast('Warning Limit must be >= 1 and strictly less than Critical Limit.', 'error');
       return;
     }
 
     setModalSaving(true);
     try {
       const res = await api.put(`/thresholds/${editingTool.wrench_id}`, {
-        pulse_limit: parsedUpper,
-        pulse_lower_limit: parsedLower,
-        warning_limit: parseInt(newWarningLimit, 10),
+        pulse_limit: parsedCritical,
+        critical_limit: parsedCritical,
+        warning_limit: parsedWarning,
         email_trigger_enabled: emailTriggerEnabled,
         target_torque: parseFloat(newTargetTorque),
         torque_min: parseFloat(newTorqueMin),
@@ -166,10 +169,10 @@ export default function ThresholdManager({ showToast }) {
       });
 
       if (res.data.success) {
-        showToast(`✅ Parameters for ${editingTool.tool_name} updated (${parsedLower} – ${parsedUpper} pulses)!`);
+        showToast(`✅ Parameters for ${editingTool.tool_name} updated (Warning: ${parsedWarning}, Critical: ${parsedCritical} pulses)!`);
         setTools(prev => prev.map(t => t.wrench_id === editingTool.wrench_id ? res.data.data : t));
-        setDraftLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedUpper }));
-        setDraftLowerLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedLower }));
+        setDraftCriticalLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedCritical }));
+        setDraftWarningLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedWarning }));
         closeEditModal();
       }
     } catch (err) {
@@ -188,14 +191,14 @@ export default function ThresholdManager({ showToast }) {
       }
       const wrenchIds = targetTools.map(t => t.wrench_id);
 
-      const payload = bulkTargetField === 'lower'
-        ? { wrenchIds, lower_delta: parseInt(bulkDelta, 10) }
-        : { wrenchIds, delta: parseInt(bulkDelta, 10) };
+      const payload = bulkTargetField === 'warning'
+        ? { wrenchIds, warning_delta: parseInt(bulkDelta, 10) }
+        : { wrenchIds, critical_delta: parseInt(bulkDelta, 10) };
 
       const res = await api.put('/thresholds-bulk', payload);
 
       if (res.data.success) {
-        showToast(`✅ Bulk ${bulkTargetField === 'lower' ? 'Lower' : 'Upper'} limit shift (${bulkDelta > 0 ? '+' : ''}${bulkDelta} pulses) applied to ${wrenchIds.length} tools!`);
+        showToast(`✅ Bulk ${bulkTargetField === 'warning' ? 'Warning' : 'Critical'} limit shift (${bulkDelta > 0 ? '+' : ''}${bulkDelta} pulses) applied to ${wrenchIds.length} tools!`);
         fetchThresholds();
         setShowBulkModal(false);
       }
@@ -257,15 +260,15 @@ export default function ThresholdManager({ showToast }) {
         <div className="card" style={{ padding: '20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Avg Pulse Limit
+              Avg Critical Limit
             </span>
             <span className="badge badge-amber">Baseline</span>
           </div>
           <div style={{ fontSize: '30px', fontWeight: '800', color: '#f59e0b', marginTop: '8px' }}>
-            {tools.length > 0 ? (tools.reduce((acc, t) => acc + (t.pulse_limit || 25), 0) / tools.length).toFixed(1) : '24.5'}
+            {tools.length > 0 ? (tools.reduce((acc, t) => acc + (t.critical_limit ?? t.pulse_limit ?? 25), 0) / tools.length).toFixed(1) : '24.5'}
           </div>
           <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-            Plant-wide average shut-off pulse baseline
+            Plant-wide average critical pulse threshold
           </div>
         </div>
 
@@ -373,7 +376,7 @@ export default function ThresholdManager({ showToast }) {
                 <th style={{ width: '13%' }}>Station / Folder</th>
                 <th style={{ width: '13%' }}>Assembly Line</th>
                 <th style={{ width: '10%' }}>Target Torque</th>
-                <th style={{ width: '26%', color: '#2563eb' }}>Pulse Limits (Lower – Upper)</th>
+                <th style={{ width: '26%', color: '#2563eb' }}>Pulse Limits (Warning / Critical)</th>
                 <th style={{ width: '7%' }}>Email Alert</th>
                 <th style={{ width: '7%', textAlign: 'right' }}>Actions</th>
               </tr>
@@ -393,10 +396,11 @@ export default function ThresholdManager({ showToast }) {
                 </tr>
               ) : (
                 filteredTools.map((t) => {
-                  const currentDraft = draftLimits[t.wrench_id] !== undefined ? draftLimits[t.wrench_id] : t.pulse_limit;
-                  const savedLower = t.pulse_lower_limit ?? 4;
-                  const currentLowerDraft = draftLowerLimits[t.wrench_id] !== undefined ? draftLowerLimits[t.wrench_id] : savedLower;
-                  const hasChanged = currentDraft !== t.pulse_limit || currentLowerDraft !== savedLower;
+                  const savedCritical = t.critical_limit ?? t.pulse_limit ?? 25;
+                  const savedWarning = t.warning_limit ?? Math.max(1, savedCritical - 3);
+                  const currentCriticalDraft = draftCriticalLimits[t.wrench_id] !== undefined ? draftCriticalLimits[t.wrench_id] : savedCritical;
+                  const currentWarningDraft = draftWarningLimits[t.wrench_id] !== undefined ? draftWarningLimits[t.wrench_id] : savedWarning;
+                  const hasChanged = currentCriticalDraft !== savedCritical || currentWarningDraft !== savedWarning;
                   const isSavingThis = savingId === t.wrench_id;
 
                   return (
@@ -439,36 +443,36 @@ export default function ThresholdManager({ showToast }) {
                         <span style={{ fontSize: '11px', color: '#64748b', marginLeft: '3px' }}>N·m</span>
                       </td>
 
-                      {/* Lower & Upper Pulse Limits (Interactive Stepper Controls) */}
+                      {/* Warning & Critical Pulse Limits (Interactive Stepper Controls) */}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>Lower</span>
+                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>Warning</span>
                             <div className="stepper-box">
                               <button
                                 type="button"
                                 className="stepper-btn"
-                                onClick={() => handleInlineLowerStep(t.wrench_id, -1)}
-                                title="Decrease lower limit by 1"
+                                onClick={() => handleInlineWarningStep(t.wrench_id, -1)}
+                                title="Decrease warning limit by 1"
                               >
                                 -
                               </button>
                               <input
                                 type="number"
                                 className="stepper-val"
-                                value={currentLowerDraft}
+                                value={currentWarningDraft}
                                 onChange={(e) => {
                                   const val = parseInt(e.target.value, 10);
                                   if (!isNaN(val)) {
-                                    setDraftLowerLimits(prev => ({ ...prev, [t.wrench_id]: val }));
+                                    setDraftWarningLimits(prev => ({ ...prev, [t.wrench_id]: val }));
                                   }
                                 }}
                               />
                               <button
                                 type="button"
                                 className="stepper-btn"
-                                onClick={() => handleInlineLowerStep(t.wrench_id, 1)}
-                                title="Increase lower limit by 1"
+                                onClick={() => handleInlineWarningStep(t.wrench_id, 1)}
+                                title="Increase warning limit by 1"
                               >
                                 +
                               </button>
@@ -476,32 +480,32 @@ export default function ThresholdManager({ showToast }) {
                           </div>
 
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Upper</span>
+                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Critical</span>
                             <div className="stepper-box">
                               <button
                                 type="button"
                                 className="stepper-btn"
-                                onClick={() => handleInlineStep(t.wrench_id, -1)}
-                                title="Decrease upper limit by 1"
+                                onClick={() => handleInlineCriticalStep(t.wrench_id, -1)}
+                                title="Decrease critical limit by 1"
                               >
                                 -
                               </button>
                               <input
                                 type="number"
                                 className="stepper-val"
-                                value={currentDraft}
+                                value={currentCriticalDraft}
                                 onChange={(e) => {
                                   const val = parseInt(e.target.value, 10);
                                   if (!isNaN(val)) {
-                                    setDraftLimits(prev => ({ ...prev, [t.wrench_id]: val }));
+                                    setDraftCriticalLimits(prev => ({ ...prev, [t.wrench_id]: val }));
                                   }
                                 }}
                               />
                               <button
                                 type="button"
                                 className="stepper-btn"
-                                onClick={() => handleInlineStep(t.wrench_id, 1)}
-                                title="Increase upper limit by 1"
+                                onClick={() => handleInlineCriticalStep(t.wrench_id, 1)}
+                                title="Increase critical limit by 1"
                               >
                                 +
                               </button>
@@ -593,51 +597,50 @@ export default function ThresholdManager({ showToast }) {
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                    <span style={{ fontSize: '12px', color: '#64748b' }}>Current Pulse Band (Lower – Upper):</span>
+                    <span style={{ fontSize: '12px', color: '#64748b' }}>Current Limits (Warning / Critical):</span>
                     <span style={{ fontSize: '13px', fontWeight: '700', color: '#2563eb' }}>
-                      {editingTool.pulse_lower_limit ?? 4} – {editingTool.pulse_limit} pulses
+                      {editingTool.warning_limit} / {editingTool.critical_limit ?? editingTool.pulse_limit} pulses
                     </span>
                   </div>
                 </div>
 
-                {/* Primary Fields: Lower & Upper Pulse Limits */}
+                {/* Primary Fields: Warning & Critical Pulse Limits (both above normal count) */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '18px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#b45309', marginBottom: '6px' }}>
-                      Lower Pulse Limit (Graph Lower Line)
+                      Warning Limit (Yellow Status Line)
                     </label>
                     <input
                       type="number"
-                      min="0"
-                      max={Math.max(0, (parseInt(newLimit, 10) || 25) - 1)}
+                      min="1"
+                      max={Math.max(1, (parseInt(newCriticalLimit, 10) || 25) - 1)}
                       required
                       className="input-field"
                       style={{ fontSize: '17px', fontWeight: '800', color: '#b45309' }}
-                      value={newLowerLimit}
-                      onChange={(e) => setNewLowerLimit(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
+                      value={newWarningLimit}
+                      onChange={(e) => setNewWarningLimit(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
                     />
                     <p style={{ fontSize: '11px', color: '#64748b', marginTop: '5px' }}>
-                      Minimum expected pulses (amber dotted line on Wrench Analysis).
+                      First limit above normal count (amber dashed line; turns tool box yellow after consecutive breaches).
                     </p>
                   </div>
 
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#dc2626', marginBottom: '6px' }}>
-                      Upper Pulse Limit (Graph Upper Line)
+                      Critical Limit (Red Status Line)
                     </label>
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                       <input
                         type="number"
-                        min="1"
-                        max="80"
+                        min="2"
+                        max="100"
                         required
                         className="input-field"
                         style={{ fontSize: '17px', fontWeight: '800', color: '#dc2626' }}
-                        value={newLimit}
+                        value={newCriticalLimit}
                         onChange={(e) => {
                           const val = parseInt(e.target.value, 10);
-                          setNewLimit(e.target.value === '' ? '' : val);
-                          if (!isNaN(val)) setNewWarningLimit(Math.max(1, val - 3));
+                          setNewCriticalLimit(e.target.value === '' ? '' : val);
                         }}
                       />
                       <button
@@ -645,9 +648,8 @@ export default function ThresholdManager({ showToast }) {
                         className="btn btn-secondary"
                         style={{ padding: '8px 10px', fontWeight: '700' }}
                         onClick={() => {
-                          const v = Math.max((parseInt(newLowerLimit, 10) || 0) + 1, (parseInt(newLimit, 10) || 25) - 1);
-                          setNewLimit(v);
-                          setNewWarningLimit(Math.max(1, v - 3));
+                          const v = Math.max((parseInt(newWarningLimit, 10) || 1) + 1, (parseInt(newCriticalLimit, 10) || 25) - 1);
+                          setNewCriticalLimit(v);
                         }}
                       >
                         -1
@@ -657,37 +659,17 @@ export default function ThresholdManager({ showToast }) {
                         className="btn btn-secondary"
                         style={{ padding: '8px 10px', fontWeight: '700' }}
                         onClick={() => {
-                          const v = (parseInt(newLimit, 10) || 25) + 1;
-                          setNewLimit(v);
-                          setNewWarningLimit(Math.max(1, v - 3));
+                          const v = Math.min(100, (parseInt(newCriticalLimit, 10) || 25) + 1);
+                          setNewCriticalLimit(v);
                         }}
                       >
                         +1
                       </button>
                     </div>
                     <p style={{ fontSize: '11px', color: '#64748b', marginTop: '5px' }}>
-                      Maximum allowed pulses (red dotted line on Wrench Analysis).
+                      Second limit above normal count (red dashed line; turns tool box red after consecutive breaches).
                     </p>
                   </div>
-                </div>
-
-                {/* Warning Limit */}
-                <div style={{ marginBottom: '18px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
-                    Warning Limit (Pre-Alert Threshold)
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="80"
-                    required
-                    className="input-field"
-                    value={newWarningLimit}
-                    onChange={(e) => setNewWarningLimit(parseInt(e.target.value, 10))}
-                  />
-                  <p style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                    Pre-alerts maintenance team on the dashboard before catastrophic shut-off failure.
-                  </p>
                 </div>
 
                 {/* Engineering Torque Specification */}
@@ -755,7 +737,7 @@ export default function ThresholdManager({ showToast }) {
                       Dispatch Email Alert on Breach
                     </div>
                     <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                      Sends email to registered quality engineers when &gt; {newLimit} pulses
+                      Sends email when consecutive pulses exceed Warning (&gt; {newWarningLimit}) or Critical (&gt; {newCriticalLimit})
                     </div>
                   </div>
                   <label className="switch">
@@ -784,7 +766,7 @@ export default function ThresholdManager({ showToast }) {
                   disabled={modalSaving}
                 >
                   <Save size={15} />
-                  <span>{modalSaving ? 'Saving...' : `Save Limit as ${newLimit}`}</span>
+                  <span>{modalSaving ? 'Saving...' : `Save Limits (${newWarningLimit} / ${newCriticalLimit})`}</span>
                 </button>
               </div>
             </form>
@@ -828,8 +810,8 @@ export default function ThresholdManager({ showToast }) {
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {[
-                    { key: 'upper', label: 'Upper Pulse Limit' },
-                    { key: 'lower', label: 'Lower Pulse Limit' }
+                    { key: 'warning', label: 'Warning Limit' },
+                    { key: 'critical', label: 'Critical Limit' }
                   ].map(opt => (
                     <button
                       key={opt.key}

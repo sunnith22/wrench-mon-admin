@@ -226,7 +226,7 @@ export default function EmailConfigManager({ showToast }) {
                   onChange={(e) => setConfig({ ...config, sendOnCritical: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                 />
-                <span><strong>Continuous Pulse Breach:</strong> When cycle pulses continuously exceed lower/upper limits for {config?.consecutiveBreachCount || 5} cycles</span>
+                <span><strong>Critical Limit Trigger:</strong> When cycle pulses continuously exceed Critical Limit for {config?.consecutiveBreachCount || 5} cycles</span>
               </label>
 
               <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#1e293b', cursor: 'pointer' }}>
@@ -236,7 +236,7 @@ export default function EmailConfigManager({ showToast }) {
                   onChange={(e) => setConfig({ ...config, sendOnWarning: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                 />
-                <span><strong>Warning Trend Trigger:</strong> When pulses enter warning buffer (limit - 3)</span>
+                <span><strong>Warning Limit Trigger:</strong> When cycle pulses continuously exceed Warning Limit for {config?.consecutiveBreachCount || 5} cycles</span>
               </label>
             </div>
           </div>
