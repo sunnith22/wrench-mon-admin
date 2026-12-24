@@ -25,15 +25,17 @@ export default function ThresholdManager({ showToast }) {
   const [selectedAssembly, setSelectedAssembly] = useState('ALL');
   const [selectedBrand, setSelectedBrand] = useState('ALL');
 
-  // Inline editing state: { [wrench_id]: warning / critical limit }
+  // Inline editing state: { [wrench_id]: warning / critical / consecutive (N) }
   const [draftCriticalLimits, setDraftCriticalLimits] = useState({});
   const [draftWarningLimits, setDraftWarningLimits] = useState({});
+  const [draftConsecutiveLimits, setDraftConsecutiveLimits] = useState({});
   const [savingId, setSavingId] = useState(null);
 
   // Edit Modal State
   const [editingTool, setEditingTool] = useState(null);
   const [newCriticalLimit, setNewCriticalLimit] = useState(25);
   const [newWarningLimit, setNewWarningLimit] = useState(22);
+  const [newConsecutiveLimit, setNewConsecutiveLimit] = useState(5);
   const [newTargetTorque, setNewTargetTorque] = useState(20);
   const [newTorqueMin, setNewTorqueMin] = useState(17);
   const [newTorqueMax, setNewTorqueMax] = useState(23);
@@ -52,17 +54,21 @@ export default function ThresholdManager({ showToast }) {
       const res = await api.get('/thresholds');
       if (res.data.success) {
         setTools(res.data.data);
-        // Initialize draft warning & critical limits
+        // Initialize draft warning, critical & consecutive (N) limits
         const initialCriticalDrafts = {};
         const initialWarningDrafts = {};
+        const initialConsecutiveDrafts = {};
         res.data.data.forEach(t => {
           const crit = t.critical_limit ?? t.pulse_limit ?? 25;
           const warn = t.warning_limit ?? Math.max(1, crit - 3);
+          const consec = t.consecutive_limit ?? 5;
           initialCriticalDrafts[t.wrench_id] = crit;
           initialWarningDrafts[t.wrench_id] = warn;
+          initialConsecutiveDrafts[t.wrench_id] = consec;
         });
         setDraftCriticalLimits(initialCriticalDrafts);
         setDraftWarningLimits(initialWarningDrafts);
+        setDraftConsecutiveLimits(initialConsecutiveDrafts);
       }
     } catch (err) {
       showToast('Error loading threshold list: ' + (err.response?.data?.message || err.message), 'error');
@@ -75,7 +81,7 @@ export default function ThresholdManager({ showToast }) {
     fetchThresholds();
   }, []);
 
-  // Quick inline warning / critical limit increment/decrement
+  // Quick inline warning / critical / consecutive (N) increment/decrement
   const handleInlineCriticalStep = (wrenchId, delta) => {
     setDraftCriticalLimits(prev => {
       const cur = prev[wrenchId] !== undefined ? prev[wrenchId] : 25;
@@ -94,16 +100,30 @@ export default function ThresholdManager({ showToast }) {
     });
   };
 
+  const handleInlineConsecutiveStep = (wrenchId, delta) => {
+    setDraftConsecutiveLimits(prev => {
+      const cur = prev[wrenchId] !== undefined ? prev[wrenchId] : 5;
+      const nextVal = Math.max(1, Math.min(100, cur + delta));
+      return { ...prev, [wrenchId]: nextVal };
+    });
+  };
+
   // Quick inline save
   const handleQuickSave = async (tool) => {
     const savedCritical = tool.critical_limit ?? tool.pulse_limit ?? 25;
     const savedWarning = tool.warning_limit ?? Math.max(1, savedCritical - 3);
+    const savedConsecutive = tool.consecutive_limit ?? 5;
     const targetCritical = parseInt(draftCriticalLimits[tool.wrench_id] ?? savedCritical, 10);
     const targetWarning = parseInt(draftWarningLimits[tool.wrench_id] ?? savedWarning, 10);
-    if (targetCritical === savedCritical && targetWarning === savedWarning) return;
+    const targetConsecutive = parseInt(draftConsecutiveLimits[tool.wrench_id] ?? savedConsecutive, 10);
+    if (targetCritical === savedCritical && targetWarning === savedWarning && targetConsecutive === savedConsecutive) return;
 
     if (isNaN(targetCritical) || targetCritical < 2 || isNaN(targetWarning) || targetWarning < 1 || targetWarning >= targetCritical) {
       showToast('Warning limit must be >= 1 and strictly less than Critical limit.', 'error');
+      return;
+    }
+    if (isNaN(targetConsecutive) || targetConsecutive < 1 || targetConsecutive > 100) {
+      showToast('Consecutive limit (N) must be between 1 and 100.', 'error');
       return;
     }
 
@@ -113,11 +133,12 @@ export default function ThresholdManager({ showToast }) {
         pulse_limit: targetCritical,
         critical_limit: targetCritical,
         warning_limit: targetWarning,
+        consecutive_limit: targetConsecutive,
         email_trigger_enabled: tool.email_trigger_enabled !== false
       });
 
       if (res.data.success) {
-        showToast(`✅ ${tool.tool_name} limits saved: Warning ${targetWarning} / Critical ${targetCritical} pulses!`);
+        showToast(`✅ ${tool.tool_name} saved: Warning ${targetWarning} / Critical ${targetCritical} / N=${targetConsecutive}!`);
         setTools(prev => prev.map(t => t.wrench_id === tool.wrench_id ? res.data.data : t));
       }
     } catch (err) {
@@ -131,9 +152,11 @@ export default function ThresholdManager({ showToast }) {
   const openEditModal = (tool) => {
     const crit = tool.critical_limit ?? tool.pulse_limit ?? 25;
     const warn = tool.warning_limit ?? Math.max(1, crit - 3);
+    const consec = tool.consecutive_limit ?? 5;
     setEditingTool(tool);
     setNewCriticalLimit(crit);
     setNewWarningLimit(warn);
+    setNewConsecutiveLimit(consec);
     const defTorque = tool.target_torque || 20;
     setNewTargetTorque(defTorque);
     setNewTorqueMin(tool.torque_min || Number((defTorque * 0.82).toFixed(1)));
@@ -151,8 +174,13 @@ export default function ThresholdManager({ showToast }) {
 
     const parsedCritical = parseInt(newCriticalLimit, 10);
     const parsedWarning = parseInt(newWarningLimit, 10);
+    const parsedConsecutive = parseInt(newConsecutiveLimit, 10);
     if (isNaN(parsedCritical) || isNaN(parsedWarning) || parsedWarning < 1 || parsedWarning >= parsedCritical) {
       showToast('Warning Limit must be >= 1 and strictly less than Critical Limit.', 'error');
+      return;
+    }
+    if (isNaN(parsedConsecutive) || parsedConsecutive < 1 || parsedConsecutive > 100) {
+      showToast('Consecutive Limit (N) must be between 1 and 100.', 'error');
       return;
     }
 
@@ -162,6 +190,7 @@ export default function ThresholdManager({ showToast }) {
         pulse_limit: parsedCritical,
         critical_limit: parsedCritical,
         warning_limit: parsedWarning,
+        consecutive_limit: parsedConsecutive,
         email_trigger_enabled: emailTriggerEnabled,
         target_torque: parseFloat(newTargetTorque),
         torque_min: parseFloat(newTorqueMin),
@@ -169,10 +198,11 @@ export default function ThresholdManager({ showToast }) {
       });
 
       if (res.data.success) {
-        showToast(`✅ Parameters for ${editingTool.tool_name} updated (Warning: ${parsedWarning}, Critical: ${parsedCritical} pulses)!`);
+        showToast(`✅ ${editingTool.tool_name} updated (Warning: ${parsedWarning}, Critical: ${parsedCritical}, N: ${parsedConsecutive})!`);
         setTools(prev => prev.map(t => t.wrench_id === editingTool.wrench_id ? res.data.data : t));
         setDraftCriticalLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedCritical }));
         setDraftWarningLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedWarning }));
+        setDraftConsecutiveLimits(prev => ({ ...prev, [editingTool.wrench_id]: parsedConsecutive }));
         closeEditModal();
       }
     } catch (err) {
@@ -191,14 +221,23 @@ export default function ThresholdManager({ showToast }) {
       }
       const wrenchIds = targetTools.map(t => t.wrench_id);
 
+      const shiftVal = parseInt(bulkDelta, 10);
       const payload = bulkTargetField === 'warning'
-        ? { wrenchIds, warning_delta: parseInt(bulkDelta, 10) }
-        : { wrenchIds, critical_delta: parseInt(bulkDelta, 10) };
+        ? { wrenchIds, warning_delta: shiftVal }
+        : bulkTargetField === 'consecutive'
+          ? { wrenchIds, consecutive_delta: shiftVal }
+          : { wrenchIds, critical_delta: shiftVal };
+
+      const fieldLabel = bulkTargetField === 'warning'
+        ? 'Warning'
+        : bulkTargetField === 'consecutive'
+          ? 'Consecutive (N)'
+          : 'Critical';
 
       const res = await api.put('/thresholds-bulk', payload);
 
       if (res.data.success) {
-        showToast(`✅ Bulk ${bulkTargetField === 'warning' ? 'Warning' : 'Critical'} limit shift (${bulkDelta > 0 ? '+' : ''}${bulkDelta} pulses) applied to ${wrenchIds.length} tools!`);
+        showToast(`✅ Bulk ${fieldLabel} shift (${shiftVal > 0 ? '+' : ''}${shiftVal}) applied to ${wrenchIds.length} tools!`);
         fetchThresholds();
         setShowBulkModal(false);
       }
@@ -372,13 +411,13 @@ export default function ThresholdManager({ showToast }) {
           <table className="table">
             <thead>
               <tr>
-                <th style={{ width: '24%' }}>Tool Description & ID</th>
-                <th style={{ width: '13%' }}>Station / Folder</th>
-                <th style={{ width: '13%' }}>Assembly Line</th>
-                <th style={{ width: '10%' }}>Target Torque</th>
-                <th style={{ width: '26%', color: '#2563eb' }}>Pulse Limits (Warning / Critical)</th>
+                <th style={{ width: '21%' }}>Tool Description & ID</th>
+                <th style={{ width: '11%' }}>Station / Folder</th>
+                <th style={{ width: '12%' }}>Assembly Line</th>
+                <th style={{ width: '8%' }}>Torque</th>
+                <th style={{ width: '35%', color: '#2563eb' }}>Warning / Critical / Consecutive (N)</th>
                 <th style={{ width: '7%' }}>Email Alert</th>
-                <th style={{ width: '7%', textAlign: 'right' }}>Actions</th>
+                <th style={{ width: '6%', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -398,9 +437,14 @@ export default function ThresholdManager({ showToast }) {
                 filteredTools.map((t) => {
                   const savedCritical = t.critical_limit ?? t.pulse_limit ?? 25;
                   const savedWarning = t.warning_limit ?? Math.max(1, savedCritical - 3);
+                  const savedConsecutive = t.consecutive_limit ?? 5;
                   const currentCriticalDraft = draftCriticalLimits[t.wrench_id] !== undefined ? draftCriticalLimits[t.wrench_id] : savedCritical;
                   const currentWarningDraft = draftWarningLimits[t.wrench_id] !== undefined ? draftWarningLimits[t.wrench_id] : savedWarning;
-                  const hasChanged = currentCriticalDraft !== savedCritical || currentWarningDraft !== savedWarning;
+                  const currentConsecutiveDraft = draftConsecutiveLimits[t.wrench_id] !== undefined ? draftConsecutiveLimits[t.wrench_id] : savedConsecutive;
+                  const hasChanged =
+                    currentCriticalDraft !== savedCritical ||
+                    currentWarningDraft !== savedWarning ||
+                    currentConsecutiveDraft !== savedConsecutive;
                   const isSavingThis = savingId === t.wrench_id;
 
                   return (
@@ -512,6 +556,41 @@ export default function ThresholdManager({ showToast }) {
                             </div>
                           </div>
 
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>Consec (N)</span>
+                            <div className="stepper-box">
+                              <button
+                                type="button"
+                                className="stepper-btn"
+                                onClick={() => handleInlineConsecutiveStep(t.wrench_id, -1)}
+                                title="Decrease consecutive count (N) by 1"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                className="stepper-val"
+                                value={currentConsecutiveDraft}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value, 10);
+                                  if (!isNaN(val)) {
+                                    setDraftConsecutiveLimits(prev => ({ ...prev, [t.wrench_id]: val }));
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="stepper-btn"
+                                onClick={() => handleInlineConsecutiveStep(t.wrench_id, 1)}
+                                title="Increase consecutive count (N) by 1"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
                           {/* Quick Save Check Button (Lights up when modified) */}
                           {hasChanged && (
                             <button
@@ -597,18 +676,18 @@ export default function ThresholdManager({ showToast }) {
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                    <span style={{ fontSize: '12px', color: '#64748b' }}>Current Limits (Warning / Critical):</span>
+                    <span style={{ fontSize: '12px', color: '#64748b' }}>Current Config (Warn / Crit / N):</span>
                     <span style={{ fontSize: '13px', fontWeight: '700', color: '#2563eb' }}>
-                      {editingTool.warning_limit} / {editingTool.critical_limit ?? editingTool.pulse_limit} pulses
+                      {editingTool.warning_limit} / {editingTool.critical_limit ?? editingTool.pulse_limit} pulses • N={editingTool.consecutive_limit ?? 5}
                     </span>
                   </div>
                 </div>
 
-                {/* Primary Fields: Warning & Critical Pulse Limits (both above normal count) */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '18px' }}>
+                {/* Primary Fields: Warning, Critical & Consecutive Limit (N) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '18px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#b45309', marginBottom: '6px' }}>
-                      Warning Limit (Yellow Status Line)
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#b45309', marginBottom: '6px' }}>
+                      Warning Pulse Limit
                     </label>
                     <input
                       type="number"
@@ -616,58 +695,50 @@ export default function ThresholdManager({ showToast }) {
                       max={Math.max(1, (parseInt(newCriticalLimit, 10) || 25) - 1)}
                       required
                       className="input-field"
-                      style={{ fontSize: '17px', fontWeight: '800', color: '#b45309' }}
+                      style={{ fontSize: '16px', fontWeight: '800', color: '#b45309' }}
                       value={newWarningLimit}
                       onChange={(e) => setNewWarningLimit(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
                     />
                     <p style={{ fontSize: '11px', color: '#64748b', marginTop: '5px' }}>
-                      First limit above normal count (amber dashed line; turns tool box yellow after consecutive breaches).
+                      Yellow after N consecutive readings.
                     </p>
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#dc2626', marginBottom: '6px' }}>
-                      Critical Limit (Red Status Line)
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#dc2626', marginBottom: '6px' }}>
+                      Critical Pulse Limit
                     </label>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <input
-                        type="number"
-                        min="2"
-                        max="100"
-                        required
-                        className="input-field"
-                        style={{ fontSize: '17px', fontWeight: '800', color: '#dc2626' }}
-                        value={newCriticalLimit}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          setNewCriticalLimit(e.target.value === '' ? '' : val);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ padding: '8px 10px', fontWeight: '700' }}
-                        onClick={() => {
-                          const v = Math.max((parseInt(newWarningLimit, 10) || 1) + 1, (parseInt(newCriticalLimit, 10) || 25) - 1);
-                          setNewCriticalLimit(v);
-                        }}
-                      >
-                        -1
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ padding: '8px 10px', fontWeight: '700' }}
-                        onClick={() => {
-                          const v = Math.min(100, (parseInt(newCriticalLimit, 10) || 25) + 1);
-                          setNewCriticalLimit(v);
-                        }}
-                      >
-                        +1
-                      </button>
-                    </div>
+                    <input
+                      type="number"
+                      min="2"
+                      max="100"
+                      required
+                      className="input-field"
+                      style={{ fontSize: '16px', fontWeight: '800', color: '#dc2626' }}
+                      value={newCriticalLimit}
+                      onChange={(e) => setNewCriticalLimit(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
+                    />
                     <p style={{ fontSize: '11px', color: '#64748b', marginTop: '5px' }}>
-                      Second limit above normal count (red dashed line; turns tool box red after consecutive breaches).
+                      Red after N consecutive readings.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#2563eb', marginBottom: '6px' }}>
+                      Consecutive Limit (N)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      required
+                      className="input-field"
+                      style={{ fontSize: '16px', fontWeight: '800', color: '#2563eb' }}
+                      value={newConsecutiveLimit}
+                      onChange={(e) => setNewConsecutiveLimit(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
+                    />
+                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '5px' }}>
+                      Required consecutive cycles for alert.
                     </p>
                   </div>
                 </div>
@@ -737,7 +808,7 @@ export default function ThresholdManager({ showToast }) {
                       Dispatch Email Alert on Breach
                     </div>
                     <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                      Sends email when consecutive pulses exceed Warning (&gt; {newWarningLimit}) or Critical (&gt; {newCriticalLimit})
+                      Sends email after {newConsecutiveLimit} consecutive cycles above Warning ({newWarningLimit}) or Critical ({newCriticalLimit})
                     </div>
                   </div>
                   <label className="switch">
@@ -766,7 +837,7 @@ export default function ThresholdManager({ showToast }) {
                   disabled={modalSaving}
                 >
                   <Save size={15} />
-                  <span>{modalSaving ? 'Saving...' : `Save Limits (${newWarningLimit} / ${newCriticalLimit})`}</span>
+                  <span>{modalSaving ? 'Saving...' : `Save (${newWarningLimit} / ${newCriticalLimit} / N=${newConsecutiveLimit})`}</span>
                 </button>
               </div>
             </form>
@@ -810,8 +881,9 @@ export default function ThresholdManager({ showToast }) {
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {[
-                    { key: 'warning', label: 'Warning Limit' },
-                    { key: 'critical', label: 'Critical Limit' }
+                    { key: 'warning', label: 'Warning Pulse Limit' },
+                    { key: 'critical', label: 'Critical Pulse Limit' },
+                    { key: 'consecutive', label: 'Consecutive Limit (N)' }
                   ].map(opt => (
                     <button
                       key={opt.key}

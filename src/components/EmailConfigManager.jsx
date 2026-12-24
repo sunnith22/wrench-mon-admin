@@ -77,11 +77,7 @@ export default function EmailConfigManager({ showToast }) {
   const handleSaveConfig = async () => {
     setSaving(true);
     try {
-      const payload = {
-        ...config,
-        consecutiveBreachCount: Math.max(1, parseInt(config?.consecutiveBreachCount, 10) || 5)
-      };
-      const res = await api.put('/email-config', payload);
+      const res = await api.put('/email-config', config);
       if (res.data.success) {
         showToast('✅ Email trigger settings saved successfully!');
         setConfig(res.data.emailConfig);
@@ -171,46 +167,23 @@ export default function EmailConfigManager({ showToast }) {
             </label>
           </div>
 
-          {/* Cooldown & Continuous Exceed Frequency Settings */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
-                Continuous Limit Exceed Frequency (Cycles)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                className="form-input"
-                style={{ width: '100%' }}
-                value={config?.consecutiveBreachCount ?? 5}
-                onChange={(e) => {
-                  const val = e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10) || 1);
-                  setConfig({ ...config, consecutiveBreachCount: val });
-                }}
-              />
-              <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
-                Triggers email for any tool after crossing limits continuously for <strong>{config?.consecutiveBreachCount || 5}</strong> cycles.
-              </span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
-                Alert Cooldown Window (Minutes)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="60"
-                className="form-input"
-                style={{ width: '100%' }}
-                value={config?.cooldownMinutes ?? 10}
-                onChange={(e) => setConfig({ ...config, cooldownMinutes: parseInt(e.target.value, 10) || 1 })}
-              />
-              <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
-                Suppresses repeat alert emails for the same tool within this interval.
-              </span>
-            </div>
+          {/* Cooldown Setting (Consecutive Limit N moved to per-tool Pulse Limits) */}
+          <div style={{ marginBottom: '20px' }}>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#0f172a', marginBottom: '6px' }}>
+              Alert Cooldown Window (Minutes)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="60"
+              className="form-input"
+              style={{ width: '100%' }}
+              value={config?.cooldownMinutes ?? 10}
+              onChange={(e) => setConfig({ ...config, cooldownMinutes: parseInt(e.target.value, 10) || 1 })}
+            />
+            <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
+              Suppresses repeat alert emails for the same tool within this interval. Consecutive Limit (N) is configured per tool in the Pulse Limits tab.
+            </span>
           </div>
 
           {/* Condition Triggers */}
@@ -226,7 +199,7 @@ export default function EmailConfigManager({ showToast }) {
                   onChange={(e) => setConfig({ ...config, sendOnCritical: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                 />
-                <span><strong>Critical Limit Trigger:</strong> When cycle pulses continuously exceed Critical Limit for {config?.consecutiveBreachCount || 5} cycles</span>
+                <span><strong>Critical Limit Trigger:</strong> When a tool exceeds its Critical Pulse Limit for its configured Consecutive Limit (N)</span>
               </label>
 
               <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#1e293b', cursor: 'pointer' }}>
@@ -236,7 +209,7 @@ export default function EmailConfigManager({ showToast }) {
                   onChange={(e) => setConfig({ ...config, sendOnWarning: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                 />
-                <span><strong>Warning Limit Trigger:</strong> When cycle pulses continuously exceed Warning Limit for {config?.consecutiveBreachCount || 5} cycles</span>
+                <span><strong>Warning Limit Trigger:</strong> When a tool exceeds its Warning Pulse Limit for its configured Consecutive Limit (N)</span>
               </label>
             </div>
           </div>
