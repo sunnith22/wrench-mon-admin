@@ -1,7 +1,15 @@
 import React from 'react';
-import { Calendar, Sliders, Mail, FileText, ExternalLink, LogOut } from 'lucide-react';
+import { Calendar, Sliders, Mail, FileText, Users, ExternalLink, LogOut } from 'lucide-react';
 
 export default function Header({ activeTab, setActiveTab, user, onLogout }) {
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const displayName = user?.name && user.name !== user.employeeId && user.role !== 'SUPER_ADMIN'
+    ? `${user.employeeId || user.username} (${user.name})`
+    : (user?.employeeId || user?.username || 'admin');
+  const roleLabel = isSuperAdmin
+    ? 'Super Admin'
+    : (user?.role === 'GL_ADMIN' ? 'GL / Line Admin' : 'Admin');
+  const avatarInitial = (user?.name || user?.employeeId || user?.username || 'A').charAt(0).toUpperCase();
   return (
     <header className="top-navbar">
       {/* Brand: TIEI Logo + Portal Title */}
@@ -70,6 +78,17 @@ export default function Header({ activeTab, setActiveTab, user, onLogout }) {
           <FileText size={15} />
           <span>Audit Trail</span>
         </button>
+
+        {isSuperAdmin && (
+          <button
+            className={`nav-pill ${activeTab === 'users' ? 'active' : ''}`}
+            onClick={() => setActiveTab('users')}
+            type="button"
+          >
+            <Users size={15} />
+            <span>Admin Accounts</span>
+          </button>
+        )}
       </nav>
 
       {/* Right Controls */}
@@ -98,11 +117,11 @@ export default function Header({ activeTab, setActiveTab, user, onLogout }) {
         {/* User Pill & Logout */}
         <div className="user-profile-wrap">
           <div className="user-avatar">
-            {user?.username ? user.username.charAt(0).toUpperCase() : 'A'}
+            {avatarInitial}
           </div>
           <div className="user-meta">
-            <span className="user-name">{user?.username || 'admin'}</span>
-            <span className="user-role">Super Admin</span>
+            <span className="user-name">{displayName}</span>
+            <span className="user-role">{roleLabel}</span>
           </div>
 
           <button

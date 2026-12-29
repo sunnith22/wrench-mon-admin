@@ -213,7 +213,7 @@ export default function LoginPage({ onLoginSuccess }) {
             <form onSubmit={handleSubmit}>
               <div style={{ marginBottom: '18px' }}>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Administrator Username
+                  User ID (Employee ID) / Username
                 </label>
                 <div style={{ position: 'relative' }}>
                   <User size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '11px' }} />
@@ -224,7 +224,7 @@ export default function LoginPage({ onLoginSuccess }) {
                     style={{ paddingLeft: '38px', height: '40px' }}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter username"
+                    placeholder="Enter Employee ID or username"
                   />
                 </div>
               </div>

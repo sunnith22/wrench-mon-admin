@@ -19,11 +19,11 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401/403
+// Handle 401 (expired/invalid session). Keep token on 403 (role-forbidden action).
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+    if (error.response && error.response.status === 401) {
       if (window.location.pathname !== '/login') {
         localStorage.removeItem('tnga_admin_token');
         localStorage.removeItem('tnga_admin_user');
